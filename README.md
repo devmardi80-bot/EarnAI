@@ -1,0 +1,2 @@
+# EarnAI
+EarnAI Website
