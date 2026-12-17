@@ -1,0 +1,155 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EarnAI Admin Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1220;color:#f4f7fb;font-family:Arial,sans-serif;padding:20px}
+main{max-width:1000px;margin:auto}
+.panel{background:#17243a;padding:20px;border-radius:14px;margin:15px 0}
+input,select,button{padding:12px;border-radius:8px;border:1px solid #34445c;margin:5px 0;width:100%;font-size:15px}
+input,select{background:#0b1220;color:white}
+button{background:#3979f6;color:white;border:0;font-weight:bold;cursor:pointer}
+button.secondary{background:#34445c}
+.order{background:#101c2e;padding:15px;border-radius:10px;margin:12px 0;overflow-wrap:anywhere}
+.small{color:#aab8cc;font-size:13px}
+.hidden{display:none}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:550px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>EarnAI Admin</h1>
+<p class="small">Secure order management</p>
+
+<section id="login" class="panel">
+<h2>Admin Login</h2>
+<input id="email" type="email" placeholder="Admin email">
+<input id="password" type="password" placeholder="Password">
+<button id="loginBtn" onclick="login()">Login</button>
+<p id="message"></p>
+</section>
+
+<section id="dashboard" class="hidden">
+<div class="panel">
+<div class="row">
+<h2>Customer Orders</h2>
+<button class="secondary" onclick="loadOrders()">Refresh Orders</button>
+</div>
+<p id="status" class="small"></p>
+<button class="secondary" onclick="logout()">Logout</button>
+</div>
+<div id="orders"></div>
+</section>
+</main>
+
+<script>
+const SUPABASE_URL = "https://qavvygufvujwlyyrdaly.supabase.co";
+const SUPABASE_KEY = "sb_publishable_y0zNUR1Saqwwft6WBu7tTw_UmCEW8op";
+const ADMIN_ID = "7c9d7cd6-5e61-4acf-864a-57e91d53e799";
+
+const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+async function login(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ const msg=document.getElementById("message");
+ msg.textContent="Logging in...";
+ const {data,error}=await db.auth.signInWithPassword({email,password});
+ if(error){msg.textContent=error.message;return;}
+ if(data.user.id!==ADMIN_ID){
+   await db.auth.signOut();
+   msg.textContent="Access denied.";
+   return;
+ }
+ showDashboard();
+}
+
+async function showDashboard(){
+ document.getElementById("login").classList.add("hidden");
+ document.getElementById("dashboard").classList.remove("hidden");
+ await loadOrders();
+}
+
+async function loadOrders(){
+ const status=document.getElementById("status");
+ const container=document.getElementById("orders");
+ status.textContent="Loading orders...";
+ container.innerHTML="";
+ const {data,error}=await db.from("orders")
+   .select("*").order("created_at",{ascending:false});
+ if(error){status.textContent="Error: "+error.message;return;}
+ status.textContent=data.length+" order(s) found.";
+ if(!data.length){container.innerHTML="<div class='panel'>No orders yet.</div>";return;}
+ data.forEach(order=>{
+   const card=document.createElement("div");
+   card.className="order";
+   const heading=document.createElement("h3");
+   heading.textContent=order.customer_name||"Customer";
+   card.appendChild(heading);
+   const details=[
+     ["Phone",order.phone],
+     ["Service",order.service],
+     ["Details",order.order_details],
+     ["Amount", "₹"+(order.amount??0)],
+     ["Created",order.created_at?new Date(order.created_at).toLocaleString():""]
+   ];
+   details.forEach(([label,value])=>{
+     const p=document.createElement("p");
+     p.textContent=label+": "+(value??"");
+     card.appendChild(p);
+   });
+   const row=document.createElement("div");
+   row.className="row";
+   const orderStatus=document.createElement("select");
+   ["pending","in_progress","completed","cancelled"].forEach(v=>{
+     const o=document.createElement("option");
+     o.value=v;o.textContent=v;o.selected=v===order.status;
+     orderStatus.appendChild(o);
+   });
+   const paymentStatus=document.createElement("select");
+   ["unpaid","paid","refunded"].forEach(v=>{
+     const o=document.createElement("option");
+     o.value=v;o.textContent=v;o.selected=v===order.payment_status;
+     paymentStatus.appendChild(o);
+   });
+   row.append(orderStatus,paymentStatus);
+   card.appendChild(row);
+   const save=document.createElement("button");
+   save.textContent="Save Changes";
+   save.onclick=async()=>{
+     save.disabled=true;
+     const {error}=await db.from("orders").update({
+       status:orderStatus.value,
+       payment_status:paymentStatus.value
+     }).eq("id",order.id);
+     save.disabled=false;
+     if(error){alert("Update failed: "+error.message);}
+     else{alert("Order updated!");loadOrders();}
+   };
+   card.appendChild(save);
+   container.appendChild(card);
+ });
+}
+
+async function logout(){
+ await db.auth.signOut();
+ document.getElementById("dashboard").classList.add("hidden");
+ document.getElementById("login").classList.remove("hidden");
+}
+
+(async()=>{
+ const {data}=await db.auth.getSession();
+ if(data.session){
+   if(data.session.user.id===ADMIN_ID)showDashboard();
+   else await db.auth.signOut();
+ }
+})();
+</script>
+</body>
+</html>
